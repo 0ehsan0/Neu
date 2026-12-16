@@ -520,18 +520,35 @@ document.addEventListener('change',async e=>{const k=e.target.dataset&&e.target.
 const hasTTS=()=>{try{return typeof speechSynthesis!=='undefined'&&typeof SpeechSynthesisUtterance!=='undefined'}catch(e){return false}};
 let VOICES=[];
 function loadVoices(){try{VOICES=speechSynthesis.getVoices()||[]}catch(e){VOICES=[]}}
-function faVoice(){loadVoices();return VOICES.find(v=>/^fa([-_]|$)/i.test(v.lang))||VOICES.find(v=>/persian|farsi/i.test(v.name))||null}
-try{if(hasTTS()){loadVoices();speechSynthesis.onvoiceschanged=()=>{loadVoices();const n=$('#voiceNote');if(n)n.outerHTML=voiceNote()}}}catch(e){}
+function faVoice(){loadVoices();return VOICES.find(v=>/^fa([-_]|$)/i.test(String(v.lang||'').trim()))||null}
+let VOICES_READY=false;
+function waitVoices(ms){return new Promise(res=>{loadVoices();if(VOICES.length||VOICES_READY||!hasTTS()){res();return}
+ let done=false;const fin=()=>{if(done)return;done=true;clearTimeout(t);res()};const t=setTimeout(fin,ms||1200);
+ try{speechSynthesis.addEventListener('voiceschanged',()=>{loadVoices();if(VOICES.length)fin()})}catch(e){}})}
+function cleanSpeech(t){let s=String(t||'');
+ try{s=s.replace(/\p{Extended_Pictographic}|[\u{1F1E6}-\u{1F1FF}\uFE0F\u200D\u20E3]/gu,' ')}catch(e){}
+ s=s.replace(/＿＿＿＿/g,' جای خالی ');
+ s=s.replace(/[*_~\`#>|]+/g,' ');
+ s=s.replace(/[!?؟.,،:؛;«»"'“”‘’()\[\]{}\-–—…\/\\+=<>@&^%$]/g,' ');
+ s=s.replace(/\.{2,}|…/g,' ');
+ return s.replace(/\s+/g,' ').trim()}
+const NOFA_MSG='گوشیت صدای فارسی نداره؛ واسه شنیدن صدای معلم کلید جمنای رو تو تنظیمات بزن';
+let noFaShown=false;try{noFaShown=localStorage.getItem('yadavar_nofa_note')==='1'}catch(e){}
+function noFaNote(){if(noFaShown)return;noFaShown=true;try{localStorage.setItem('yadavar_nofa_note','1')}catch(e){}
+ if(T){tlog('sys',NOFA_MSG)}else toast(NOFA_MSG,7000)}
+try{if(hasTTS()){loadVoices();speechSynthesis.onvoiceschanged=()=>{VOICES_READY=true;loadVoices();const n=$('#voiceNote');if(n)n.outerHTML=voiceNote()}}}catch(e){}
 function voiceNote(){if(!hasTTS())return '<div id="voiceNote" class="tip">مرورگرت خوندن صوتی متن رو پشتیبانی نمی‌کنه؛ سوال‌ها رو فقط روی صفحه می‌بینی.</div>';
  const v=faVoice();if(!VOICES.length)return '<div id="voiceNote" class="tip">روی این دستگاه صدای آماده‌ای پیدا نکردم؛ ممکنه صدا پخش نشه و فقط متن نشون داده بشه.</div>';
- if(!v)return '<div id="voiceNote" class="tip">صدای فارسی روی این دستگاه نصب نیست؛ سوال‌ها با صدای پیش‌فرض خونده می‌شن و ممکنه درست خونده نشن. (از تنظیمات گوشی/ویندوز می‌شه صدای فارسی اضافه کرد.)</div>';
+ if(!v)return '<div id="voiceNote" class="tip">صدای فارسی روی این دستگاه نصب نیست؛ اگه کلید جمنای داشته باشی، صدا با جمنای خونده می‌شه؛ وگرنه فقط متن نشون داده می‌شه. (از تنظیمات گوشی/ویندوز می‌شه صدای فارسی اضافه کرد.)</div>';
  return '<div id="voiceNote" class="muted" style="font-size:13px">🔊 صدا: '+esc(v.name)+'</div>'}
 let speakSeq=0;
-function speak(text){return new Promise(res=>{const my=++speakSeq;if(!hasTTS()){setTimeout(res,300);return}
+function speak(text){return speakLocal(text)}
+async function speakLocal(text){await waitVoices(1200);const clean=cleanSpeech(text);if(!clean||!faVoice()){return}
+ return new Promise(res=>{const my=++speakSeq;if(!hasTTS()){setTimeout(res,300);return}
  try{speechSynthesis.cancel()}catch(e){}
- let u;try{u=new SpeechSynthesisUtterance(String(text));u.lang='fa-IR';const v=faVoice();if(v)u.voice=v;u.rate=0.95}catch(e){res();return}
+ let u;try{u=new SpeechSynthesisUtterance(clean);u.lang='fa-IR';const v=faVoice();if(!v){res();return}u.voice=v;u.rate=0.95}catch(e){res();return}
  let done=false;let keep=null;const fin=()=>{if(done)return;done=true;clearTimeout(tm);clearInterval(keep);res()};
- const tm=setTimeout(fin,4000+String(text).length*110);
+ const tm=setTimeout(fin,4000+clean.length*110);
  u.onend=fin;u.onerror=fin;
  try{speechSynthesis.speak(u)}catch(e){fin()}
 
@@ -744,7 +761,10 @@ function blobToB64(blob){return new Promise((res,rej)=>{const r=new FileReader()
 
 /* ---------- Gemini TTS ---------- */
 let GAudio=null,GSrc=null;
-function gUnlockAudio(){try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;if(!GAudio)GAudio=new AC();if(GAudio.state==='suspended')GAudio.resume().catch(()=>{})}catch(e){}}
+function gUnlockAudio(){try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;if(!GAudio)GAudio=new AC();if(GAudio.state==='suspended')GAudio.resume().catch(()=>{});
+ if(!GAudio.__unlocked){const b=GAudio.createBuffer(1,1,22050);const s=GAudio.createBufferSource();s.buffer=b;s.connect(GAudio.destination);s.start(0);GAudio.__unlocked=true}}catch(e){}
+ try{if(hasTTS()&&!window.__ssUnlocked){window.__ssUnlocked=true;const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}}catch(e){}}
+['pointerdown','touchend','click','keydown'].forEach(ev=>document.addEventListener(ev,()=>gUnlockAudio(),{capture:true,passive:true}));
 function b64ToBytes(b){const s=atob(b);const u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u}
 function pcmToWav(pcm,rate){const h=new ArrayBuffer(44+pcm.length);const v=new DataView(h);const w=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};
  w(0,'RIFF');v.setUint32(4,36+pcm.length,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,pcm.length,true);new Uint8Array(h,44).set(pcm);return h}
@@ -764,7 +784,10 @@ async function gPlayWav(wav,my){gUnlockAudio();const ctx=GAudio;if(!ctx)throw ne
   try{src.start()}catch(e){fin()}})}
 function gStopAudio(){if(GSrc){try{GSrc.stop()}catch(e){}GSrc=null}}
 const _speakLocal=speak, _stopSpeakLocal=stopSpeak;
-speak=async function(text){if(gOn()&&GCFG.tts&&!gTtsBroken){const my=++speakSeq;try{const wav=await gTtsFetch(String(text));if(my!==speakSeq)return;await gPlayWav(wav,my);return}catch(e){if(my!==speakSeq)return;if(e&&(e.status===404||e.status===400))gTtsBroken=true;console.warn('gemini tts failed',e&&e.message)}}return _speakLocal(text)};
+speak=async function(text){await waitVoices(1200);const fa=!!faVoice();
+ if(gOn()&&!gTtsBroken&&(GCFG.tts||!fa)){const my=++speakSeq;try{const wav=await gTtsFetch(String(text));if(my!==speakSeq)return;await gPlayWav(wav,my);return}catch(e){if(my!==speakSeq)return;if(e&&(e.status===404||e.status===400))gTtsBroken=true;console.warn('gemini tts failed',e&&e.message)}}
+ if(!fa){if(!gOn())noFaNote();await new Promise(r=>setTimeout(r,Math.min(3500,700+String(text).length*30)));return}
+ return _speakLocal(text)};
 stopSpeak=function(){_stopSpeakLocal();gStopAudio()};
 
 /* ---------- Gemini tutor ---------- */
