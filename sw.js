@@ -1,4 +1,4 @@
-const CACHE = "neuxp-planner-v2";
+const CACHE = "neuxp-planner-v3";
 const ASSETS = [
   "/",
   "/index.html",

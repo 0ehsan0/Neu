@@ -48,6 +48,8 @@
         digits: "fa",
         paperTexture: true,
         pomodoroAsStudy: true,
+        sound: true,
+        chime: "soft",
         features: {
           priorities: false,
           tags: false,
@@ -121,9 +123,110 @@
   let reminderTimer = 0;
   let tickTimer = 0;
   let dragId = null;
+  let deferredInstall = null;
+  const DRAFT_KEY = "neuxp.planner.draft";
+  let draft = loadDraft();
+  let audioCtx = null;
+  let saveHintTimer = 0;
 
-  const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+  function loadDraft() {
+    try {
+      return { text: "", day: "current", time: null, freq: "", weekdays: [], reminder: false, ...(JSON.parse(localStorage.getItem(DRAFT_KEY) || "{}")) };
+    } catch {
+      return { text: "", day: "current", time: null, freq: "", weekdays: [], reminder: false };
+    }
+  }
+  function saveDraft() {
+    try { localStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); } catch {}
+  }
+
+  function markSaved() {
+    const hint = document.querySelector(".saved-hint");
+    if (!hint) return;
+    hint.textContent = "ذخیره شد";
+    clearTimeout(saveHintTimer);
+    saveHintTimer = setTimeout(() => { if (hint) hint.textContent = ""; }, 1600);
+  }
+
+  function save() {
+    const raw = JSON.stringify(state);
+    try {
+      localStorage.setItem(KEY, raw);
+      if (localStorage.getItem(KEY) !== raw) throw new Error("verify");
+      markSaved();
+    } catch {
+      toast("ذخیره روی این گوشی انجام نشد");
+    }
+  }
   const feat = (k) => !!state.settings.features[k];
+
+  function isStandalone() {
+    return window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+  }
+  function isIOS() {
+    return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  }
+  function isIOSSafari() {
+    return isIOS() && !/CriOS|FxiOS|EdgiOS|OPiOS|DuckDuckGo/.test(navigator.userAgent);
+  }
+  function showInstallButton() {
+    return !isStandalone();
+  }
+
+  function unlockAudio() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    if (!audioCtx) audioCtx = new AC();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    return audioCtx;
+  }
+  function tone(ctx, freq, start, dur, gainValue, type) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type || "sine";
+    osc.frequency.setValueAtTime(freq, start);
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(gainValue, start + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(start);
+    osc.stop(start + dur + 0.02);
+  }
+  function playChime() {
+    if (!state.settings.sound) return;
+    const ctx = unlockAudio();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const kind = state.settings.chime || "soft";
+    if (kind === "bell") {
+      tone(ctx, 784, t, 0.9, 0.07, "sine");
+      tone(ctx, 1175, t + 0.02, 0.7, 0.035, "triangle");
+      tone(ctx, 1568, t + 0.04, 0.45, 0.02, "sine");
+    } else if (kind === "drop") {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(880, t);
+      osc.frequency.exponentialRampToValueAtTime(440, t + 0.45);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(0.08, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.55);
+    } else {
+      tone(ctx, 523.25, t, 0.55, 0.06, "sine");
+      tone(ctx, 659.25, t + 0.16, 0.7, 0.05, "sine");
+    }
+  }
+  function playTick() {
+    if (!state.settings.sound) return;
+    const ctx = unlockAudio();
+    if (!ctx) return;
+    tone(ctx, 920, ctx.currentTime, 0.09, 0.035, "sine");
+  }
 
   function toFaDigits(s) {
     return String(s).replace(/\d/g, (d) => FA_DIGITS[d]);
@@ -335,6 +438,7 @@
     if (state.firedReminders[key]) return;
     state.firedReminders[key] = true;
     save();
+    playChime();
     if ("Notification" in window && Notification.permission === "granted") {
       try { new Notification(title, { body, icon: "/icons/icon-192.png", lang: "fa", dir: "rtl" }); } catch {}
     }
@@ -542,7 +646,7 @@
         <span class="task-title">${escapeHtml(item.title)}</span>
         ${meta.length ? `<span class="task-meta">${meta.join(" · ")}</span>` : ""}
       </button>
-      <button class="more-btn" data-edit="${item.id}" data-kind="${item.kind}" aria-label="ویرایش">⋯</button>
+      <button class="more-btn" data-edit="${item.id}" data-kind="${item.kind}" aria-label="ویرایش">ویرایش</button>
     </article>`;
   }
 
@@ -576,7 +680,7 @@
     extras += `<div class="section-label"><span>کارها</span><span>${n(doneCount)} از ${n(items.length)}</span></div>`;
     extras += items.length
       ? `<div class="task-list" id="task-list">${items.map(taskHTML).join("")}</div>`
-      : `<div class="empty"><h2>صفحه خالی است</h2><p>یک کار بنویسید؛ زمان اختیاری است.</p></div>`;
+      : `<div class="empty"><h2>امروز هنوز کاری ندارید</h2><p>پایین صفحه بنویسید و «افزودن» را بزنید.</p></div>`;
 
     if (feat("habits")) {
       extras += `<div class="card"><h3>عادت‌ها</h3>${
@@ -627,19 +731,34 @@
           ${q ? `<p class="quote">${q.text} <span>— ${q.from}</span></p>` : ""}
         </div>
         <div class="icon-row">
-          <button class="icon-btn" data-open-cal aria-label="تقویم">${icon("cal")}</button>
-          <button class="icon-btn" data-view="settings" aria-label="تنظیمات">${icon("gear")}</button>
+          <button class="text-btn" data-open-cal>تقویم</button>
+          <button class="text-btn" data-view="settings">تنظیمات</button>
         </div>
       </header>
+      ${showInstallButton() ? `<div class="install-card">
+        <div><b>نصب روی گوشی</b><p>مثل یک برنامه، همیشه دم دست</p></div>
+        <button class="btn" data-install>نصب روی گوشی</button>
+      </div>` : ""}
       <div class="weekstrip">
         ${days.map((d) => `<button class="daychip ${d === currentDate ? "on" : ""} ${d === todayISO() ? "today" : ""}" data-date="${d}">
           <small>${WEEK_SHORT[weekday(d)]}</small><b>${formatShortDay(d)}</b>
         </button>`).join("")}
       </div>
       ${extras}
-      <form class="quick" id="quick-form">
-        <input id="quick-input" name="q" autocomplete="off" placeholder="کار تازه، مثلاً فردا ساعت ۸ ورزش">
-        <button type="submit" aria-label="افزودن">${icon("plus")}</button>
+      <form class="composer" id="quick-form">
+        <div class="composer-chips">
+          <button type="button" class="chip ${draft.day === "today" || (draft.day === "current" && currentDate === todayISO()) ? "on" : ""}" data-draft-day="today">امروز</button>
+          <button type="button" class="chip ${draft.day === "tomorrow" ? "on" : ""}" data-draft-day="tomorrow">فردا</button>
+          <button type="button" class="chip ${draft.time ? "on" : ""}" data-draft-time>${draft.time ? "ساعت " + formatTime(draft.time) : "ساعت"}</button>
+          <button type="button" class="chip ${draft.freq ? "on" : ""}" data-draft-repeat>${draft.freq === "daily" ? "هر روز" : draft.freq === "weekly" ? "تکرار" : "تکرار"}</button>
+          <button type="button" class="chip ${draft.reminder ? "on" : ""}" data-draft-remind>یادآوری</button>
+        </div>
+        ${draft.time !== null && draft.pickingTime ? `<input class="field" id="draft-time" type="time" value="${draft.time || "08:00"}" style="margin-bottom:8px">` : ""}
+        <div class="composer-bar">
+          <input id="quick-input" name="q" autocomplete="off" enterkeyhint="done" placeholder="کار تازه بنویسید" value="${escapeHtml(draft.text || "")}">
+          <button class="add-btn" type="submit">افزودن</button>
+        </div>
+        <p class="saved-hint" aria-live="polite"></p>
       </form>
     `;
   }
@@ -817,10 +936,17 @@
         </div>
       </div>
       <div class="card">
-        <h3>یادآوری</h3>
-        <p class="hint">یادآوری‌ها فقط وقتی برنامه باز باشد کار می‌کنند. گیت‌هاب پیجز سرور ندارد و اعلان پس‌زمینه واقعی ممکن نیست. برای هشدار مطمئن در آیفون، کار را به تقویم اضافه کنید تا خود تقویم خبرتان کند. در آیفون، اعلان مرورگر معمولاً بعد از افزودن به صفحه اصلی در دسترس است.</p>
+        <h3>یادآوری و صدا</h3>
+        <p class="hint">یادآوری‌ها فقط وقتی برنامه باز باشد کار می‌کنند. گیت‌هاب پیجز سرور ندارد و اعلان پس‌زمینه واقعی ممکن نیست. برای هشدار مطمئن در آیفون، کار را به تقویم اضافه کنید تا خود تقویم خبرتان کند.</p>
+        <p class="hint">اگر برنامه باز باشد، زنگ نرم داخل برنامه پخش می‌شود. اعلان خود آیفون صدای سفارشی ندارد و از صدای سیستم استفاده می‌کند.</p>
+        <div class="switch-row"><div><p>صدا</p><p class="hint">زنگ یادآوری و صدای تیک انجام کار</p></div>${switchBtn(state.settings.sound !== false, "data-sound")}</div>
+        <div class="seg" style="margin-top:10px">
+          ${[["soft", "نرم"], ["bell", "زنگ"], ["drop", "قطره"]].map(([id, label]) =>
+            `<button data-chime="${id}" class="${(state.settings.chime || "soft") === id ? "on" : ""}">${label}</button>`).join("")}
+        </div>
         <div class="row" style="margin-top:12px">
           <button class="btn" data-ask-notify>اجازه اعلان</button>
+          <button class="btn ghost" data-preview-chime>شنیدن زنگ</button>
         </div>
       </div>
       <div class="card">
@@ -838,8 +964,9 @@
         <input type="file" id="import-file" accept="application/json" class="hidden">
       </div>` : ""}
       <div class="card">
-        <h3>نصب روی آیفون</h3>
-        <p class="hint">در سافاری دکمه هم‌رسانی را بزنید و «افزودن به صفحه اصلی» را انتخاب کنید تا برنامه‌ریز مثل یک برنامه روی گوشی باز شود.</p>
+        <h3>نصب روی گوشی</h3>
+        <p class="hint">${isStandalone() ? "برنامه روی این گوشی نصب شده است." : "از صفحه روز هم می‌توانید نصب را شروع کنید."}</p>
+        ${showInstallButton() ? `<div class="row" style="margin-top:12px"><button class="btn" data-install>نصب روی گوشی</button></div>` : ""}
       </div>
     `;
   }
@@ -863,6 +990,7 @@
     sheetBg.classList.add("show");
   }
   function closeSheet() {
+    if (sheetMode === "task") autosaveEdit();
     sheet.classList.remove("show");
     sheetBg.classList.remove("show");
     sheetMode = null;
@@ -870,22 +998,23 @@
   }
 
   function taskForm(item) {
-    const isNew = !item;
-    const data = item || {
-      title: "", date: currentDate, time: "", priority: 0, tagId: "", notes: "",
-      reminder: null, freq: "", weekdays: [], kind: "task"
-    };
+    const data = item;
     const week = [6, 0, 1, 2, 3, 4, 5];
     openSheet(`
-      <h2>${isNew ? "کار تازه" : "ویرایش کار"}</h2>
+      <h2>ویرایش کار</h2>
+      <p class="edit-status" id="edit-status">تغییرها خودشان ذخیره می‌شوند</p>
       <label class="field-label">عنوان</label>
       <input class="field" id="f-title" value="${escapeHtml(data.title || "")}">
       <label class="field-label">روز</label>
       <input class="field" id="f-date" type="date" value="${data.date || currentDate}">
-      <div class="switch-row"><p>ساعت</p>${switchBtn(!!data.time, `id="f-time-on"`)}</div>
+      <p class="field-label">جزئیات اختیاری</p>
+      <div class="chips" style="margin-bottom:10px">
+        <button class="chip ${data.time ? "on" : ""}" id="f-time-on">${data.time ? "ساعت " + formatTime(data.time) : "ساعت"}</button>
+        <button class="chip ${data.reminder ? "on" : ""}" id="f-remind">یادآوری</button>
+        <button class="chip ${data.freq ? "on" : ""}" data-freq-toggle>تکرار</button>
+      </div>
       <input class="field ${data.time ? "" : "hidden"}" id="f-time" type="time" value="${data.time || "08:00"}">
-      <label class="field-label">تکرار</label>
-      <div class="seg" id="f-freq">
+      <div class="seg ${data.freq ? "" : "hidden"}" id="f-freq" style="margin-top:8px">
         <button data-freq="" class="${!data.freq ? "on" : ""}">بدون تکرار</button>
         <button data-freq="daily" class="${data.freq === "daily" ? "on" : ""}">هر روز</button>
         <button data-freq="weekly" class="${data.freq === "weekly" ? "on" : ""}">روزهای هفته</button>
@@ -893,7 +1022,6 @@
       <div class="chips ${data.freq === "weekly" ? "" : "hidden"}" id="f-days" style="margin-top:8px">
         ${week.map((d) => `<button class="chip ${(data.weekdays || []).includes(d) ? "on" : ""}" data-wd="${d}">${WEEK_FA[d]}</button>`).join("")}
       </div>
-      <div class="switch-row"><p>یادآوری</p>${switchBtn(!!data.reminder, `id="f-remind"`)}</div>
       ${feat("priorities") ? `<label class="field-label">اولویت</label>
         <div class="seg" id="f-prio">${[0, 1, 2, 3].map((p) => `<button data-prio="${p}" class="${(data.priority || 0) === p ? "on" : ""}">${["عادی", "کم", "متوسط", "زیاد"][p]}</button>`).join("")}</div>` : ""}
       ${feat("tags") ? `<label class="field-label">برچسب</label>
@@ -901,10 +1029,11 @@
       <label class="field-label">یادداشت</label>
       <textarea class="field" id="f-notes">${escapeHtml(data.notes || "")}</textarea>
       <div class="row" style="margin-top:16px">
-        <button class="btn grow" id="f-save">ذخیره</button>
-        <button class="btn ghost" id="f-ics">افزودن به تقویم</button>
+        <button class="btn ghost grow" id="f-ics">افزودن به تقویم آیفون</button>
       </div>
-      ${isNew ? "" : `<div class="row" style="margin-top:8px"><button class="btn danger grow" id="f-del">حذف</button></div>`}
+      ${data.kind === "series"
+        ? `<div class="row" style="margin-top:8px"><button class="btn danger grow" id="f-del-day">فقط همین روز</button><button class="btn danger grow" id="f-del-all">حذف همه تکرارها</button></div>`
+        : `<div class="row" style="margin-top:8px"><button class="btn danger grow" id="f-del">حذف این کار</button></div>`}
     `, "task");
     editing = item;
   }
@@ -969,6 +1098,42 @@
     };
   }
 
+  function autosaveEdit() {
+    if (!editing || !$("#f-title")) return;
+    const data = readForm();
+    if (!data.title) return;
+    if (editing.kind === "series") {
+      const s = state.series.find((x) => x.id === editing.id);
+      if (!s) return;
+      Object.assign(s, {
+        title: data.title, time: data.time, reminder: data.reminder, priority: data.priority,
+        tagId: data.tagId, notes: data.notes, freq: data.freq || s.freq || "weekly",
+        weekdays: (data.freq || s.freq) === "daily" ? [0, 1, 2, 3, 4, 5, 6] : (data.weekdays.length ? data.weekdays : s.weekdays)
+      });
+    } else {
+      const t = state.tasks.find((x) => x.id === editing.id);
+      if (!t) return;
+      Object.assign(t, {
+        title: data.title, date: data.date, time: data.time, reminder: data.reminder,
+        priority: data.priority, tagId: data.tagId, notes: data.notes
+      });
+      if (data.freq) {
+        state.tasks = state.tasks.filter((x) => x.id !== t.id);
+        state.series.push({
+          id: uid(), title: data.title, time: data.time, reminder: data.reminder, priority: data.priority,
+          tagId: data.tagId, notes: data.notes, freq: data.freq,
+          weekdays: data.freq === "daily" ? [0, 1, 2, 3, 4, 5, 6] : data.weekdays,
+          startDate: data.date, createdAt: Date.now()
+        });
+        editing = null;
+      }
+    }
+    if (data.reminder) ensureNotify();
+    save();
+    const status = $("#edit-status");
+    if (status) status.textContent = "ذخیره شد";
+  }
+
   function saveForm() {
     const data = readForm();
     if (!data.title) { toast("عنوان را بنویسید"); return; }
@@ -1014,19 +1179,21 @@
     render();
   }
 
-  function deleteEditing() {
+  function deleteEditing(allSeries) {
     if (!editing) return;
     if (editing.kind === "series") {
       const date = editing.date || currentDate;
       if (!state.seriesSkip[editing.id]) state.seriesSkip[editing.id] = {};
-      const all = confirm("کل مجموعه تکرار حذف شود؟ اگر نه، فقط همین روز حذف می‌شود.");
-      if (all) state.series = state.series.filter((s) => s.id !== editing.id);
+      if (allSeries) state.series = state.series.filter((s) => s.id !== editing.id);
       else state.seriesSkip[editing.id][date] = true;
     } else {
       state.tasks = state.tasks.filter((t) => t.id !== editing.id);
     }
     save();
-    closeSheet();
+    editing = null;
+    sheetMode = null;
+    sheet.classList.remove("show");
+    sheetBg.classList.remove("show");
     render();
   }
 
@@ -1040,18 +1207,27 @@
     }
     save();
     haptic();
+    playTick();
     if (btn) btn.classList.add("pop");
     render();
   }
 
   function addFromParsed(parsed) {
     if (!parsed.title) return;
+    if (draft.day === "today") parsed.date = todayISO();
+    if (draft.day === "tomorrow") parsed.date = addDays(todayISO(), 1);
+    if (draft.time) parsed.time = draft.time;
+    if (draft.freq) {
+      parsed.freq = draft.freq;
+      parsed.weekdays = draft.freq === "daily" ? [0, 1, 2, 3, 4, 5, 6] : draft.weekdays;
+    }
+    const reminder = draft.reminder ? { minutesBefore: 0 } : null;
     if (parsed.freq) {
       state.series.push({
         id: uid(),
         title: parsed.title,
         time: parsed.time,
-        reminder: null,
+        reminder,
         priority: 0,
         tagId: null,
         notes: "",
@@ -1070,12 +1246,15 @@
         priority: 0,
         tagId: null,
         notes: "",
-        reminder: null,
+        reminder,
         order: state.tasks.length,
         createdAt: Date.now()
       });
     }
     currentDate = parsed.date;
+    if (reminder) ensureNotify();
+    draft = { text: "", day: "current", time: null, freq: "", weekdays: [], reminder: false };
+    saveDraft();
     save();
   }
 
@@ -1205,24 +1384,87 @@
       save(); render(); return;
     }
 
+    if (t.hasAttribute("data-install")) { openInstallGuide(); return; }
+    if (t.hasAttribute("data-sound")) {
+      state.settings.sound = state.settings.sound === false;
+      save(); render(); return;
+    }
+    if (t.dataset.chime) {
+      state.settings.chime = t.dataset.chime;
+      save();
+      playChime();
+      render();
+      return;
+    }
+    if (t.hasAttribute("data-preview-chime")) { playChime(); return; }
+    if (t.dataset.draftDay) {
+      const input = $("#quick-input");
+      if (input) draft.text = input.value;
+      draft.day = t.dataset.draftDay;
+      saveDraft();
+      render();
+      return;
+    }
+    if (t.hasAttribute("data-draft-time")) {
+      const input = $("#quick-input");
+      if (input) draft.text = input.value;
+      draft.pickingTime = !draft.pickingTime;
+      if (!draft.pickingTime && !draft.time) draft.time = null;
+      if (draft.pickingTime && !draft.time) draft.time = "08:00";
+      saveDraft();
+      render();
+      return;
+    }
+    if (t.hasAttribute("data-draft-repeat")) {
+      const input = $("#quick-input");
+      if (input) draft.text = input.value;
+      draft.freq = draft.freq ? "" : "daily";
+      draft.weekdays = draft.freq === "daily" ? [0, 1, 2, 3, 4, 5, 6] : [];
+      saveDraft();
+      render();
+      return;
+    }
+    if (t.hasAttribute("data-draft-remind")) {
+      const input = $("#quick-input");
+      if (input) draft.text = input.value;
+      draft.reminder = !draft.reminder;
+      saveDraft();
+      render();
+      return;
+    }
+    if (t.hasAttribute("data-freq-toggle")) {
+      const seg = $("#f-freq");
+      seg.classList.toggle("hidden");
+      if (!seg.classList.contains("hidden") && !$("#f-freq .on")) {
+        const daily = seg.querySelector('[data-freq="daily"]');
+        if (daily) daily.classList.add("on");
+      }
+      autosaveEdit();
+      return;
+    }
     if (t.id === "f-time-on" || t.id === "f-remind") {
       t.classList.toggle("on");
       if (t.id === "f-time-on") $("#f-time").classList.toggle("hidden", !t.classList.contains("on"));
+      autosaveEdit();
       return;
     }
     if (t.dataset.freq !== undefined && t.parentElement.id === "f-freq") {
       [...t.parentElement.children].forEach((b) => b.classList.toggle("on", b === t));
       $("#f-days").classList.toggle("hidden", t.dataset.freq !== "weekly");
+      autosaveEdit();
       return;
     }
-    if (t.dataset.wd) { t.classList.toggle("on"); return; }
-    if (t.dataset.prio) { [...t.parentElement.children].forEach((b) => b.classList.toggle("on", b === t)); return; }
+    if (t.dataset.wd) { t.classList.toggle("on"); autosaveEdit(); return; }
+    if (t.dataset.prio) { [...t.parentElement.children].forEach((b) => b.classList.toggle("on", b === t)); autosaveEdit(); return; }
     if (t.dataset.tag !== undefined && t.parentElement.id === "f-tags") {
       [...t.parentElement.children].forEach((b) => b.classList.toggle("on", b === t));
+      autosaveEdit();
       return;
     }
     if (t.id === "f-save") { saveForm(); return; }
-    if (t.id === "f-del") { deleteEditing(); return; }
+    if (t.id === "f-del") { deleteEditing(false); return; }
+    if (t.id === "f-del-day") { deleteEditing(false); return; }
+    if (t.id === "f-del-all") { deleteEditing(true); return; }
     if (t.id === "f-ics") {
       const data = readForm();
       downloadICS({ ...data, kind: data.freq ? "series" : "task", id: editing ? editing.id : "new" }, data.date);
@@ -1234,10 +1476,13 @@
     if (e.target.id === "quick-form") {
       e.preventDefault();
       const input = $("#quick-input");
+      draft.text = input.value;
       const parsed = parseQuickAdd(input.value);
       if (!parsed.title) return;
       addFromParsed(parsed);
       render();
+      const again = $("#quick-input");
+      if (again) again.focus();
     }
   });
 
@@ -1250,6 +1495,21 @@
       const cur = state.moods[currentDate] || {};
       state.moods[currentDate] = { ...cur, note: e.target.value };
       save();
+    }
+    if (e.target.id === "quick-input") {
+      draft.text = e.target.value;
+      saveDraft();
+    }
+    if (e.target.id === "f-title" || e.target.id === "f-notes") autosaveEdit();
+  });
+
+  document.addEventListener("change", (e) => {
+    if (e.target.id === "f-date" || e.target.id === "f-time") autosaveEdit();
+    if (e.target.id === "draft-time") {
+      draft.time = e.target.value || null;
+      draft.pickingTime = false;
+      saveDraft();
+      render();
     }
   });
 
@@ -1333,6 +1593,46 @@
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
     if (state.settings.theme === "system") applyChrome();
   });
+
+  function openInstallGuide() {
+    if (!isIOS() && deferredInstall) {
+      deferredInstall.prompt();
+      deferredInstall.userChoice.finally(() => { deferredInstall = null; render(); });
+      return;
+    }
+    const iosOther = isIOS() && !isIOSSafari();
+    openSheet(`
+      <h2>نصب روی گوشی</h2>
+      ${iosOther ? `<p class="hint">این صفحه را در سافاری باز کنید. نصب روی آیفون فقط از سافاری انجام می‌شود.</p>` : ""}
+      <div class="phone-mock">
+        <p class="small muted" style="margin:0 0 8px">پایین صفحه سافاری</p>
+        <div class="phone-bar"><span>‹</span><span>›</span><b>هم‌رسانی</b><span>□</span><span>⧉</span></div>
+      </div>
+      <div class="guide-step"><div class="guide-num">۱</div><div><b>دکمه هم‌رسانی را بزنید</b><p class="hint">مربع با فلش رو به بالا، پایین یا بالای سافاری</p></div></div>
+      <div class="guide-step"><div class="guide-num">۲</div><div><b>افزودن به صفحه اصلی</b><p class="hint">در فهرست پایین بروید تا این گزینه را ببینید</p></div></div>
+      <div class="guide-step"><div class="guide-num">۳</div><div><b>افزودن را تأیید کنید</b><p class="hint">بعد از آن برنامه‌ریز مثل یک برنامه باز می‌شود</p></div></div>
+    `, "install");
+  }
+
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredInstall = e;
+    if (view === "day") render();
+  });
+  window.addEventListener("appinstalled", () => {
+    deferredInstall = null;
+    render();
+  });
+  function flushDraftFromInput() {
+    const input = document.querySelector("#quick-input");
+    if (input) draft.text = input.value;
+    saveDraft();
+  }
+  window.addEventListener("pagehide", () => { save(); flushDraftFromInput(); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") { save(); flushDraftFromInput(); }
+  });
+  document.addEventListener("pointerdown", () => unlockAudio(), { once: true });
 
   carryOverIfNeeded();
   render();
