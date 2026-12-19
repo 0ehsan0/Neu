@@ -195,7 +195,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   background: var(--paper);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  padding: 12px 14px;
+  padding: 14px 14px;
+  min-height: 64px;
   box-shadow: 0 1px 0 rgba(255,255,255,0.4) inset;
   transition: transform 0.2s var(--ease), opacity 0.2s;
 }
@@ -212,8 +213,8 @@ body.can-drag .handle { display: block; }
 body.can-drag .task { grid-template-columns: auto auto 1fr auto; }
 
 .check {
-  width: 26px;
-  height: 26px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
   border: 1.5px solid var(--line-strong);
   background: transparent;
@@ -268,10 +269,12 @@ body.can-drag .task { grid-template-columns: auto auto 1fr auto; }
 .more-btn {
   border: 0;
   background: transparent;
-  color: var(--faint);
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
+  color: var(--muted);
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .empty {
@@ -337,35 +340,124 @@ textarea.journal { min-height: 110px; line-height: 1.9; }
 }
 
 body.has-quick #app {
-  padding-bottom: calc(var(--tab-h) + 96px + var(--safe-bottom));
+  padding-bottom: calc(var(--tab-h) + 168px + var(--safe-bottom));
 }
-.quick {
+.composer {
   position: fixed;
-  right: max(20px, calc(50% - 340px));
-  left: max(20px, calc(50% - 340px));
-  bottom: calc(var(--tab-h) + 8px + var(--safe-bottom));
+  right: max(16px, calc(50% - 344px));
+  left: max(16px, calc(50% - 344px));
+  bottom: calc(var(--tab-h) + 6px + var(--safe-bottom));
   z-index: 7;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(14px);
+  padding: 8px 0 6px;
+}
+.composer-chips {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 0 2px 8px;
+  -webkit-overflow-scrolling: touch;
+}
+.composer-chips .chip { flex: none; min-height: 36px; }
+.composer-bar {
   display: flex;
   gap: 8px;
-  background: color-mix(in srgb, var(--bg) 82%, transparent);
-  backdrop-filter: blur(12px);
-  padding: 8px 0;
+  align-items: center;
 }
-.quick input {
+.composer-bar input {
   flex: 1;
+  min-height: 52px;
   border: 1px solid var(--line);
   background: var(--paper);
-  border-radius: 16px;
-  padding: 13px 16px;
+  border-radius: 18px;
+  padding: 12px 16px;
   box-shadow: var(--shadow);
+  font-size: 16px;
 }
-.quick button, .btn {
+.add-btn, .btn {
   border: 0;
   background: var(--accent);
   color: var(--accent-ink);
   border-radius: 16px;
   padding: 12px 16px;
   font-weight: 600;
+  min-height: 48px;
+}
+.add-btn {
+  min-width: 84px;
+  min-height: 52px;
+  border-radius: 18px;
+  font-size: 16px;
+}
+.saved-hint {
+  min-height: 18px;
+  margin: 4px 4px 0;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+.install-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+}
+.install-card p { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
+.install-card .btn { white-space: nowrap; }
+.text-btn {
+  border: 1px solid var(--line);
+  background: var(--paper);
+  border-radius: 12px;
+  min-height: 40px;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.guide-step {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.guide-step:last-child { border-bottom: 0; }
+.guide-num {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+}
+.phone-mock {
+  margin: 8px 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: var(--paper-2);
+  padding: 16px 14px 12px;
+}
+.phone-bar {
+  display: flex;
+  justify-content: space-around;
+  color: var(--muted);
+  font-size: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.phone-bar b { color: var(--accent); }
+.edit-status {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 12.5px;
 }
 .btn.ghost {
   background: var(--paper);
@@ -500,8 +592,9 @@ body.has-quick #app {
   border: 1px solid var(--line);
   background: var(--paper-2);
   border-radius: 999px;
-  padding: 6px 12px;
+  padding: 8px 14px;
   font-size: 13px;
+  min-height: 40px;
 }
 .chip.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 
