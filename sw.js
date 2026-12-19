@@ -1,22 +1,22 @@
-const CACHE = "neuxp-planner-v1";
+const CACHE = "neuxp-planner-v2";
 const ASSETS = [
-  "./",
-  "./index.html",
-  "./css/app.css",
-  "./js/jalali.js",
-  "./js/quotes.js",
-  "./js/app.js",
-  "./manifest.webmanifest",
-  "./fonts/Vazirmatn-Regular.woff2",
-  "./fonts/Vazirmatn-Medium.woff2",
-  "./fonts/Vazirmatn-SemiBold.woff2",
-  "./fonts/Vazirmatn-Bold.woff2",
-  "./fonts/Vazirmatn-Variable.woff2",
-  "./icons/icon-192.png",
-  "./icons/icon-512.png",
-  "./icons/icon-512-maskable.png",
-  "./icons/apple-touch-icon.png",
-  "./icons/favicon-32.png"
+  "/",
+  "/index.html",
+  "/css/app.css",
+  "/js/jalali.js",
+  "/js/quotes.js",
+  "/js/app.js",
+  "/manifest.webmanifest",
+  "/fonts/Vazirmatn-Regular.woff2",
+  "/fonts/Vazirmatn-Medium.woff2",
+  "/fonts/Vazirmatn-SemiBold.woff2",
+  "/fonts/Vazirmatn-Bold.woff2",
+  "/fonts/Vazirmatn-Variable.woff2",
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+  "/icons/icon-512-maskable.png",
+  "/icons/apple-touch-icon.png",
+  "/icons/favicon-32.png"
 ];
 
 self.addEventListener("install", (event) => {
@@ -38,7 +38,7 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (!url.pathname.includes("/planner")) return;
+  if (url.pathname === "/planner" || url.pathname === "/planner/" || url.pathname.startsWith("/planner/")) return;
 
   event.respondWith(
     caches.match(req).then((cached) => {
@@ -50,7 +50,7 @@ self.addEventListener("fetch", (event) => {
           }
           return res;
         })
-        .catch(() => cached || caches.match("./index.html"));
+        .catch(() => cached || caches.match("/index.html"));
       return cached || fetched;
     })
   );

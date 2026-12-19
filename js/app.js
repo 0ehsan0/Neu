@@ -336,7 +336,7 @@
     state.firedReminders[key] = true;
     save();
     if ("Notification" in window && Notification.permission === "granted") {
-      try { new Notification(title, { body, icon: "./icons/icon-192.png", lang: "fa", dir: "rtl" }); } catch {}
+      try { new Notification(title, { body, icon: "/icons/icon-192.png", lang: "fa", dir: "rtl" }); } catch {}
     }
     toast(title);
   }
@@ -489,7 +489,7 @@
     p.remaining = pomoDurations()[p.mode];
     save();
     if ("Notification" in window && Notification.permission === "granted") {
-      try { new Notification("برنامه‌ریز", { body: "زمان‌سنج تمرکز به پایان رسید", icon: "./icons/icon-192.png" }); } catch {}
+      try { new Notification("برنامه‌ریز", { body: "زمان‌سنج تمرکز به پایان رسید", icon: "/icons/icon-192.png" }); } catch {}
     }
   }
 
@@ -839,7 +839,7 @@
       </div>` : ""}
       <div class="card">
         <h3>نصب روی آیفون</h3>
-        <p class="hint">در سافاری دکمه هم‌رسانی را بزنید و «افزودن به صفحه اصلی» را انتخاب کنید. برنامه فقط در مسیر planner نصب می‌شود و به بقیه سایت کاری ندارد.</p>
+        <p class="hint">در سافاری دکمه هم‌رسانی را بزنید و «افزودن به صفحه اصلی» را انتخاب کنید تا برنامه‌ریز مثل یک برنامه روی گوشی باز شود.</p>
       </div>
     `;
   }
@@ -1326,7 +1326,7 @@
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(() => {});
+      navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
     });
   }
 
